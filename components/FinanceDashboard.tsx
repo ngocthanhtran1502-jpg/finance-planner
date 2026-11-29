@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  BarChart3,
   Download,
   Pencil,
   PieChart as PieChartIcon,
@@ -118,7 +119,7 @@ export default function FinanceDashboard({
   const searchParams = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const periodParam = searchParams.get("period") ?? "all";
+  const periodParam = searchParams.get("period") ?? "current_month";
   const typeParam = searchParams.get("type") ?? "ALL";
   const categoryParam = searchParams.get("category") ?? "ALL";
 
@@ -208,6 +209,11 @@ export default function FinanceDashboard({
 
   const totalExpenseForPie = useMemo(
     () => expenseByCategory.reduce((acc, item) => acc + item.amount, 0),
+    [expenseByCategory]
+  );
+
+  const maxCategoryAmount = useMemo(
+    () => expenseByCategory.reduce((max, item) => Math.max(max, item.amount), 0),
     [expenseByCategory]
   );
 
@@ -480,8 +486,148 @@ export default function FinanceDashboard({
 
         {/* Bento 7:5 */}
         <section className="grid gap-5 lg:grid-cols-12">
-          {/* Cột trái (7/12): Danh sách giao dịch gọn + Biểu đồ tròn & Bảng số liệu */}
+          {/* Cột trái (7/12): Charts (Pie + Bar + Bảng số liệu) nằm trên Giao dịch */}
           <div className="space-y-4 lg:col-span-7">
+            <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <PieChartIcon className="h-4 w-4 text-[#0D9488] dark:text-[#2DD4BF]" />
+                  <h2 className="text-sm font-semibold">Biểu đồ chi tiêu theo danh mục</h2>
+                </div>
+                <span className="text-[11px] text-[var(--text-secondary)]">{periodLabel}</span>
+              </div>
+
+              {expenseByCategory.length === 0 ? (
+                <p className="py-4 text-center text-xs text-[var(--text-secondary)]">
+                  Chưa có dữ liệu chi tiêu để vẽ biểu đồ trong bộ lọc này.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid items-center gap-4 sm:grid-cols-12">
+                    <div className="flex justify-center sm:col-span-5">
+                      <svg
+                        viewBox="0 0 120 120"
+                        className="h-32 w-32"
+                        role="img"
+                        aria-label="Biểu đồ tròn tỷ trọng chi tiêu theo danh mục"
+                      >
+                        {expenseByCategory.map((slice) => {
+                          const angle =
+                            totalExpenseForPie > 0
+                              ? (slice.amount / totalExpenseForPie) * 360
+                              : 0;
+                          const startAngle = cumulativeAngle;
+                          const endAngle = cumulativeAngle + angle;
+                          cumulativeAngle = endAngle;
+
+                          const r = 46;
+                          const cx = 60;
+                          const cy = 60;
+                          const startRad = ((startAngle - 90) * Math.PI) / 180;
+                          const endRad = ((endAngle - 90) * Math.PI) / 180;
+
+                          const x1 = cx + r * Math.cos(startRad);
+                          const y1 = cy + r * Math.sin(startRad);
+                          const x2 = cx + r * Math.cos(endRad);
+                          const y2 = cy + r * Math.sin(endRad);
+                          const largeArc = angle > 180 ? 1 : 0;
+
+                          const pathData =
+                            angle >= 359.9
+                              ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.01} ${cy - r} Z`
+                              : `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+
+                          return (
+                            <path
+                              key={slice.category}
+                              d={pathData}
+                              fill={slice.color}
+                              stroke="var(--bg-card)"
+                              strokeWidth="1.5"
+                            />
+                          );
+                        })}
+                        <circle cx="60" cy="60" r="23" fill="var(--bg-card)" />
+                        <text
+                          x="60"
+                          y="63"
+                          textAnchor="middle"
+                          className="fill-[var(--text-primary)] text-[10px] font-semibold"
+                        >
+                          {expenseByCategory.length} mục
+                        </text>
+                      </svg>
+                    </div>
+
+                    <div className="space-y-2 sm:col-span-7">
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                        <BarChart3 className="h-3.5 w-3.5" />
+                        <span>So sánh mức chi (Bar)</span>
+                      </div>
+                      {expenseByCategory.map((item) => {
+                        const barPct =
+                          maxCategoryAmount > 0
+                            ? Math.max(8, Math.round((item.amount / maxCategoryAmount) * 100))
+                            : 0;
+                        return (
+                          <div key={item.category} className="space-y-1 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 font-medium">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: item.color }}
+                                />
+                                {item.label}
+                              </span>
+                              <span className="num-tabular text-[11px] text-[var(--text-secondary)]">
+                                {formatVND(item.amount)} ({item.share}%)
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{
+                                  width: `${barPct}%`,
+                                  backgroundColor: item.color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <table className="w-full border-collapse text-left text-xs">
+                    <caption className="sr-only">
+                      Bảng số liệu chi tiêu theo danh mục ({periodLabel})
+                    </caption>
+                    <thead>
+                      <tr className="border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+                        <th className="py-1 font-medium">Danh mục</th>
+                        <th className="py-1 text-right font-medium">Số tiền</th>
+                        <th className="py-1 text-right font-medium">Tỷ lệ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {expenseByCategory.map((item) => (
+                        <tr key={item.category}>
+                          <td className="py-1 font-medium">{item.label}</td>
+                          <td className="num-tabular py-1 text-right text-[#E11D48] dark:text-[#FB7185]">
+                            {formatVND(item.amount)}
+                          </td>
+                          <td className="num-tabular py-1 text-right text-[var(--text-secondary)]">
+                            {item.share}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Danh sách giao dịch */}
             <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">
@@ -527,6 +673,32 @@ export default function FinanceDashboard({
                 </div>
               </div>
 
+              <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: "current_month", label: "Tháng này" },
+                    { key: "last_month", label: "Tháng trước" },
+                    { key: "all", label: "Tất cả" },
+                  ] as const
+                ).map((btn) => {
+                  const active = periodParam === btn.key;
+                  return (
+                    <button
+                      key={btn.key}
+                      type="button"
+                      onClick={() => updateUrlFilter({ period: btn.key })}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                        active
+                          ? "border-[#0D9488] bg-[#0D9488] text-white dark:border-[#2DD4BF] dark:bg-[#2DD4BF] dark:text-slate-950"
+                          : "border-slate-300 bg-[var(--bg-page)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] dark:border-slate-700"
+                      }`}
+                    >
+                      {btn.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="mb-3.5 grid gap-2 sm:grid-cols-3">
                 <select
                   aria-label="Lọc theo thời gian"
@@ -534,9 +706,9 @@ export default function FinanceDashboard({
                   onChange={(e) => updateUrlFilter({ period: e.target.value })}
                   className="rounded-lg border border-slate-300 bg-[var(--bg-page)] px-2.5 py-1.5 text-xs dark:border-slate-700"
                 >
-                  <option value="all">Thời gian: Tất cả</option>
                   <option value="current_month">Thời gian: Tháng này</option>
                   <option value="last_month">Thời gian: Tháng trước</option>
+                  <option value="all">Thời gian: Tất cả</option>
                 </select>
 
                 <select
@@ -702,7 +874,7 @@ export default function FinanceDashboard({
                 </form>
               )}
 
-              <div className="max-h-[380px] overflow-y-auto divide-y divide-[var(--border-subtle)] pr-1 pb-12">
+              <div className="max-h-[360px] overflow-y-auto divide-y divide-[var(--border-subtle)] pr-1 pb-12">
                 {filteredTransactions.length === 0 ? (
                   <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
                     Không có giao dịch nào khớp bộ lọc hiện tại.
@@ -753,140 +925,10 @@ export default function FinanceDashboard({
                 )}
               </div>
             </div>
-
-            {/* Biểu đồ tròn chi tiêu theo danh mục + Bảng số liệu cho screen reader */}
-            <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <PieChartIcon className="h-4 w-4 text-[#0D9488] dark:text-[#2DD4BF]" />
-                  <h2 className="text-sm font-semibold">Tỷ trọng chi tiêu theo danh mục</h2>
-                </div>
-                <span className="text-[11px] text-[var(--text-secondary)]">{periodLabel}</span>
-              </div>
-
-              {expenseByCategory.length === 0 ? (
-                <p className="py-4 text-center text-xs text-[var(--text-secondary)]">
-                  Chưa có dữ liệu chi tiêu để vẽ biểu đồ trong bộ lọc này.
-                </p>
-              ) : (
-                <div className="grid items-center gap-4 sm:grid-cols-12">
-                  <div className="flex justify-center sm:col-span-5">
-                    <svg
-                      viewBox="0 0 120 120"
-                      className="h-36 w-36"
-                      role="img"
-                      aria-label="Biểu đồ tròn tỷ trọng chi tiêu theo danh mục"
-                    >
-                      {expenseByCategory.map((slice) => {
-                        const angle =
-                          totalExpenseForPie > 0
-                            ? (slice.amount / totalExpenseForPie) * 360
-                            : 0;
-                        const startAngle = cumulativeAngle;
-                        const endAngle = cumulativeAngle + angle;
-                        cumulativeAngle = endAngle;
-
-                        const r = 46;
-                        const cx = 60;
-                        const cy = 60;
-                        const startRad = ((startAngle - 90) * Math.PI) / 180;
-                        const endRad = ((endAngle - 90) * Math.PI) / 180;
-
-                        const x1 = cx + r * Math.cos(startRad);
-                        const y1 = cy + r * Math.sin(startRad);
-                        const x2 = cx + r * Math.cos(endRad);
-                        const y2 = cy + r * Math.sin(endRad);
-                        const largeArc = angle > 180 ? 1 : 0;
-
-                        const pathData =
-                          angle >= 359.9
-                            ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.01} ${cy - r} Z`
-                            : `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
-
-                        return (
-                          <path
-                            key={slice.category}
-                            d={pathData}
-                            fill={slice.color}
-                            stroke="var(--bg-card)"
-                            strokeWidth="1.5"
-                          />
-                        );
-                      })}
-                      <circle cx="60" cy="60" r="24" fill="var(--bg-card)" />
-                      <text
-                        x="60"
-                        y="63"
-                        textAnchor="middle"
-                        className="fill-[var(--text-primary)] text-[10px] font-semibold"
-                      >
-                        {expenseByCategory.length} mục
-                      </text>
-                    </svg>
-                  </div>
-
-                  <div className="sm:col-span-7">
-                    <table className="w-full border-collapse text-left text-xs">
-                      <caption className="sr-only">
-                        Bảng số liệu chi tiêu theo danh mục ({periodLabel})
-                      </caption>
-                      <thead>
-                        <tr className="border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
-                          <th className="py-1.5 font-medium">Danh mục</th>
-                          <th className="py-1.5 text-right font-medium">Số tiền</th>
-                          <th className="py-1.5 text-right font-medium">Tỷ lệ</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-subtle)]">
-                        {expenseByCategory.map((item) => (
-                          <tr key={item.category}>
-                            <td className="py-1.5 font-medium">
-                              <span className="inline-flex items-center gap-1.5">
-                                <span
-                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                  style={{ backgroundColor: item.color }}
-                                />
-                                {item.label}
-                              </span>
-                            </td>
-                            <td className="num-tabular py-1.5 text-right text-[#E11D48] dark:text-[#FB7185]">
-                              {formatVND(item.amount)}
-                            </td>
-                            <td className="num-tabular py-1.5 text-right text-[var(--text-secondary)]">
-                              {item.share}%
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
 
-          {/* Cột phải (5/12): Tổng hợp theo tháng + Wishlist */}
+          {/* Cột phải (5/12): Wishlist + Tổng hợp theo tháng */}
           <div className="space-y-4 lg:col-span-5">
-            <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
-              <h2 className="mb-2.5 text-sm font-semibold">Tổng hợp theo tháng</h2>
-              <div className="grid grid-cols-2 gap-2.5">
-                {monthlyComparison.map((m) => (
-                  <div
-                    key={m.month}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5 text-xs"
-                  >
-                    <p className="font-semibold">{m.month}</p>
-                    <p className="num-tabular mt-1 text-[#0D9488] dark:text-[#2DD4BF]">
-                      Thu: +{formatVND(m.income)}
-                    </p>
-                    <p className="num-tabular text-[#E11D48] dark:text-[#FB7185]">
-                      Chi: -{formatVND(m.expense)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
               <h2 className="mb-3 text-base font-semibold">Wishlist</h2>
               <div className="space-y-3">
@@ -922,6 +964,26 @@ export default function FinanceDashboard({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
+              <h2 className="mb-2.5 text-sm font-semibold">Tổng hợp theo tháng</h2>
+              <div className="grid grid-cols-2 gap-2.5">
+                {monthlyComparison.map((m) => (
+                  <div
+                    key={m.month}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] p-2.5 text-xs"
+                  >
+                    <p className="font-semibold">{m.month}</p>
+                    <p className="num-tabular mt-1 text-[#0D9488] dark:text-[#2DD4BF]">
+                      Thu: +{formatVND(m.income)}
+                    </p>
+                    <p className="num-tabular text-[#E11D48] dark:text-[#FB7185]">
+                      Chi: -{formatVND(m.expense)}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
