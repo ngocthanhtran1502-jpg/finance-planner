@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
@@ -174,39 +174,34 @@ export default function FinanceDashboard({
 
   const monthlyComparison = groupTransactionsByMonth(initialTransactions);
 
-  const expenseSlices = useMemo(() => {
-    const expenseItems = filteredTransactions.filter((tx) => tx.type === "EXPENSE");
-    const totalExpense = expenseItems.reduce((sum, tx) => sum + tx.amount, 0);
-    const map = new Map<Category, number>();
+  const expenseItems = filteredTransactions.filter((tx) => tx.type === "EXPENSE");
+  const totalExpense = expenseItems.reduce((sum, tx) => sum + tx.amount, 0);
+  const categoryTotals = new Map<Category, number>();
+  for (const tx of expenseItems) {
+    categoryTotals.set(tx.category, (categoryTotals.get(tx.category) ?? 0) + tx.amount);
+  }
 
-    for (const tx of expenseItems) {
-      map.set(tx.category, (map.get(tx.category) ?? 0) + tx.amount);
-    }
+  const sortedCategories = Array.from(categoryTotals.entries())
+    .map(([cat, val], idx) => ({
+      category: cat,
+      label: CATEGORY_LABELS[cat],
+      amount: val,
+      share: totalExpense > 0 ? Math.round((val / totalExpense) * 100) : 0,
+      angle: totalExpense > 0 ? (val / totalExpense) * 360 : 0,
+      color: PIE_COLORS[idx % PIE_COLORS.length],
+    }))
+    .sort((a, b) => b.amount - a.amount);
 
-    const sorted = Array.from(map.entries())
-      .map(([cat, val], idx) => ({
-        category: cat,
-        label: CATEGORY_LABELS[cat],
-        amount: val,
-        share: totalExpense > 0 ? Math.round((val / totalExpense) * 100) : 0,
-        color: PIE_COLORS[idx % PIE_COLORS.length],
-      }))
-      .sort((a, b) => b.amount - a.amount);
-
-    let cursorAngle = 0;
-    return sorted.map((item) => {
-      const angle = totalExpense > 0 ? (item.amount / totalExpense) * 360 : 0;
-      const startAngle = cursorAngle;
-      const endAngle = cursorAngle + angle;
-      cursorAngle = endAngle;
-      return {
-        ...item,
-        angle,
-        startAngle,
-        endAngle,
-      };
-    });
-  }, [filteredTransactions]);
+  const expenseSlices = sortedCategories.map((item, idx) => {
+    const startAngle = sortedCategories
+      .slice(0, idx)
+      .reduce((acc, prev) => acc + prev.angle, 0);
+    return {
+      ...item,
+      startAngle,
+      endAngle: startAngle + item.angle,
+    };
+  });
 
   const maxCategoryAmount = expenseSlices.reduce(
     (max, item) => Math.max(max, item.amount),
