@@ -9,6 +9,7 @@ import {
   Pencil,
   PieChart as PieChartIcon,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -27,12 +28,17 @@ import {
   groupTransactionsByMonth,
 } from "@/lib/finance";
 import type { PeriodFilter } from "@/lib/validators";
-import { CATEGORIES, TRANSACTION_TYPES } from "@/lib/validators";
+import { CATEGORIES, PRIORITIES, TRANSACTION_TYPES } from "@/lib/validators";
 import {
   createTransactionAction,
   deleteTransactionAction,
   updateTransactionAction,
 } from "@/app/actions/transactions";
+import {
+  createWishlistAction,
+  deleteWishlistAction,
+  updateWishlistAction,
+} from "@/app/actions/wishlist";
 
 export interface SerializedTransaction {
   id: string;
@@ -65,6 +71,19 @@ const PIE_COLORS = [
   "#0891B2",
   "#64748B",
 ];
+
+const PRIORITY_ORDER: Record<Priority, number> = {
+  HIGH: 0,
+  MEDIUM: 1,
+  LOW: 2,
+};
+
+function getMilestone(pct: number): 100 | 75 | 50 | null {
+  if (pct >= 100) return 100;
+  if (pct >= 75) return 75;
+  if (pct >= 50) return 50;
+  return null;
+}
 
 function escapeCsvCell(value: string | number) {
   const str = String(value);
@@ -140,6 +159,16 @@ export default function FinanceDashboard({
   const [category, setCategory] = useState<Category>("FOOD");
   const [date, setDate] = useState("2026-11-29");
 
+  // Wishlist CRUD state
+  const [wishFormOpen, setWishFormOpen] = useState(false);
+  const [editingWishId, setEditingWishId] = useState<string | null>(null);
+  const [wishName, setWishName] = useState("");
+  const [wishCost, setWishCost] = useState("");
+  const [wishPriority, setWishPriority] = useState<Priority>("MEDIUM");
+  const [wishSubmitting, setWishSubmitting] = useState(false);
+  const [wishFieldErrors, setWishFieldErrors] = useState<Record<string, string[]>>({});
+  const [dismissedMilestones, setDismissedMilestones] = useState<string[]>([]);
+
   function toggleTheme() {
     const next = !isDark;
     setIsDark(next);
@@ -179,9 +208,30 @@ export default function FinanceDashboard({
     category: categoryParam,
   });
 
-  const filteredSummary = calculateSummary(filteredTransactions);
+  const periodOnlyTransactions = filterTransactions(initialTransactions, {
+  period: periodParam,
+  type: "ALL",
+  category: "ALL",
+});
+
+const filteredSummary = calculateSummary(periodOnlyTransactions);
 
   const monthlyComparison = groupTransactionsByMonth(initialTransactions);
+
+  const sortedWishlist = [...initialWishlist].sort(
+    (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
+  );
+
+  const activeMilestoneToasts = sortedWishlist
+    .map((item) => {
+      const pct = calculateProgress(allTimeSummary.balance, item.cost);
+      const milestone = getMilestone(pct);
+      if (!milestone) return null;
+      const key = `${item.id}-${milestone}`;
+      if (dismissedMilestones.includes(key)) return null;
+      return { key, name: item.name, milestone };
+    })
+    .filter((x): x is { key: string; name: string; milestone: 100 | 75 | 50 } => x !== null);
 
   const expenseItems = filteredTransactions.filter((tx) => tx.type === "EXPENSE");
   const totalExpense = expenseItems.reduce((sum, tx) => sum + tx.amount, 0);
@@ -286,6 +336,67 @@ export default function FinanceDashboard({
       return;
     }
     setBannerMsg({ type: "ok", text: res.message ?? "Đã xoá giao dịch." });
+    router.refresh();
+  }
+
+  function openCreateWishForm() {
+    setEditingWishId(null);
+    setWishFieldErrors({});
+    setBannerMsg(null);
+    setWishName("");
+    setWishCost("");
+    setWishPriority("MEDIUM");
+    setWishFormOpen(true);
+  }
+
+  function openEditWishForm(item: SerializedWishlistItem) {
+    setEditingWishId(item.id);
+    setWishFieldErrors({});
+    setBannerMsg(null);
+    setWishName(item.name);
+    setWishCost(String(item.cost));
+    setWishPriority(item.priority);
+    setWishFormOpen(true);
+  }
+
+  async function handleWishSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setWishSubmitting(true);
+    setWishFieldErrors({});
+    setBannerMsg(null);
+
+    const payload = {
+      name: wishName,
+      cost: wishCost,
+      priority: wishPriority,
+    };
+
+    const res = editingWishId
+      ? await updateWishlistAction(editingWishId, payload)
+      : await createWishlistAction(payload);
+
+    setWishSubmitting(false);
+
+    if (!res.ok) {
+      setWishFieldErrors(res.fieldErrors ?? {});
+      setBannerMsg({ type: "err", text: res.message ?? "Thao tác Wishlist thất bại." });
+      return;
+    }
+
+    setBannerMsg({ type: "ok", text: res.message ?? "Đã lưu mục tiêu Wishlist." });
+    setWishFormOpen(false);
+    setEditingWishId(null);
+    router.refresh();
+  }
+
+  async function handleDeleteWish(id: string) {
+    setBannerMsg(null);
+    const res = await deleteWishlistAction(id);
+    if (!res.ok) {
+      setBannerMsg({ type: "err", text: res.message ?? "Xoá mục tiêu thất bại." });
+      return;
+    }
+    setBannerMsg({ type: "ok", text: res.message ?? "Đã xoá mục tiêu." });
     router.refresh();
   }
 
@@ -490,7 +601,7 @@ export default function FinanceDashboard({
 
         {/* Bento 7:5 */}
         <section className="grid gap-5 lg:grid-cols-12">
-          {/* Cột trái (7/12): Charts (Pie + Bar + Bảng số liệu) nằm trên Giao dịch */}
+          {/* Cột trái (7/12): Charts + Giao dịch */}
           <div className="space-y-4 lg:col-span-7">
             <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
               <div className="mb-3 flex items-center justify-between">
@@ -925,43 +1036,177 @@ export default function FinanceDashboard({
             </div>
           </div>
 
-          {/* Cột phải (5/12): Wishlist + Tổng hợp theo tháng */}
+          {/* Cột phải (5/12): Wishlist CRUD + Tổng hợp theo tháng */}
           <div className="space-y-4 lg:col-span-5">
             <div className="rounded-xl border border-slate-300/90 bg-[var(--bg-card)] p-4 dark:border-slate-700">
-              <h2 className="mb-3 text-base font-semibold">Wishlist</h2>
-              <div className="space-y-3">
-                {initialWishlist.map((item) => {
-                  const pct = calculateProgress(allTimeSummary.balance, item.cost);
-                  return (
-                    <div
-                      key={item.id}
-                      className="rounded-lg border border-[var(--border-subtle)] p-3"
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">
+                  Wishlist ({sortedWishlist.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={openCreateWishForm}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0D9488] px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#2DD4BF] dark:text-slate-950"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Thêm mục tiêu
+                </button>
+              </div>
+
+              {wishFormOpen && (
+                <form
+                  onSubmit={handleWishSubmit}
+                  className="mb-3.5 space-y-2.5 rounded-lg border border-slate-300 bg-[var(--bg-page)] p-3 text-xs dark:border-slate-700"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">
+                      {editingWishId ? "Cập nhật mục tiêu" : "Thêm mục tiêu Wishlist"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setWishFormOpen(false)}
+                      aria-label="Đóng form Wishlist"
+                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium">{item.name}</span>
-                        <span
-                          className={`rounded-md border px-2 py-0.5 text-[11px] ${getPriorityBadgeClass(
-                            item.priority
-                          )}`}
-                        >
-                          {PRIORITY_LABELS[item.priority]}
-                        </span>
-                      </div>
-                      <p className="num-tabular mt-1 text-xs text-[var(--text-secondary)]">
-                        Mục tiêu: {formatVND(item.cost)}
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[var(--text-secondary)]">
+                      Tên mục tiêu
+                    </label>
+                    <input
+                      type="text"
+                      value={wishName}
+                      onChange={(e) => setWishName(e.target.value)}
+                      placeholder="Ví dụ: Tai nghe chống ồn"
+                      className="w-full rounded-lg border border-slate-300 bg-[var(--bg-card)] px-2.5 py-1.5 dark:border-slate-700"
+                    />
+                    {wishFieldErrors.name?.[0] && (
+                      <p className="mt-1 text-[#E11D48] dark:text-[#FB7185]">
+                        {wishFieldErrors.name[0]}
                       </p>
-                      <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                        <div
-                          className="h-full rounded-full bg-[#0D9488] transition-all dark:bg-[#2DD4BF]"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <p className="num-tabular mt-1 text-right text-xs font-semibold">
-                        {pct}%
-                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[var(--text-secondary)]">
+                        Giá mục tiêu (VND)
+                      </label>
+                      <input
+                        type="number"
+                        value={wishCost}
+                        onChange={(e) => setWishCost(e.target.value)}
+                        placeholder="Ví dụ: 1500000"
+                        className="num-tabular w-full rounded-lg border border-slate-300 bg-[var(--bg-card)] px-2.5 py-1.5 dark:border-slate-700"
+                      />
+                      {wishFieldErrors.cost?.[0] && (
+                        <p className="mt-1 text-[#E11D48] dark:text-[#FB7185]">
+                          {wishFieldErrors.cost[0]}
+                        </p>
+                      )}
                     </div>
-                  );
-                })}
+
+                    <div>
+                      <label className="mb-1 block text-[var(--text-secondary)]">
+                        Ưu tiên
+                      </label>
+                      <select
+                        value={wishPriority}
+                        onChange={(e) => setWishPriority(e.target.value as Priority)}
+                        className="w-full rounded-lg border border-slate-300 bg-[var(--bg-card)] px-2.5 py-1.5 dark:border-slate-700"
+                      >
+                        {PRIORITIES.map((p) => (
+                          <option key={p} value={p}>
+                            {PRIORITY_LABELS[p]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWishFormOpen(false)}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 dark:border-slate-700"
+                    >
+                      Huỷ
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={wishSubmitting}
+                      className="rounded-lg bg-[#0D9488] px-3 py-1.5 font-semibold text-white disabled:opacity-60 dark:bg-[#2DD4BF] dark:text-slate-950"
+                    >
+                      {wishSubmitting
+                        ? "Đang lưu..."
+                        : editingWishId
+                        ? "Lưu thay đổi"
+                        : "Tạo mục tiêu"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="space-y-3">
+                {sortedWishlist.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[var(--text-secondary)]">
+                    Chưa có mục tiêu nào. Bấm &quot;+ Thêm mục tiêu&quot; để bắt đầu theo dõi.
+                  </p>
+                ) : (
+                  sortedWishlist.map((item) => {
+                    const pct = calculateProgress(allTimeSummary.balance, item.cost);
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-lg border border-[var(--border-subtle)] p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium">{item.name}</span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span
+                              className={`rounded-md border px-2 py-0.5 text-[11px] ${getPriorityBadgeClass(
+                                item.priority
+                              )}`}
+                            >
+                              {PRIORITY_LABELS[item.priority]}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openEditWishForm(item)}
+                              aria-label={`Sửa mục tiêu ${item.name}`}
+                              className="rounded p-1 text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteWish(item.id)}
+                              aria-label={`Xoá mục tiêu ${item.name}`}
+                              className="rounded p-1 text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[#E11D48] dark:hover:text-[#FB7185]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="num-tabular mt-1 text-xs text-[var(--text-secondary)]">
+                          Mục tiêu: {formatVND(item.cost)}
+                        </p>
+                        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-[#0D9488] transition-all dark:bg-[#2DD4BF]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <p className="num-tabular mt-1 text-right text-xs font-semibold">
+                          {pct}%
+                        </p>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -987,6 +1232,46 @@ export default function FinanceDashboard({
           </div>
         </section>
       </main>
+
+      {/* Toast thông báo mốc 50% / 75% / 100% */}
+      {activeMilestoneToasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed right-4 bottom-4 z-30 flex max-w-xs flex-col gap-2"
+        >
+          {activeMilestoneToasts.map((toast) => (
+            <div
+              key={toast.key}
+              className="flex items-start gap-2.5 rounded-xl border border-teal-500/40 bg-[var(--bg-card)] p-3 text-xs shadow-lg dark:border-[#2DD4BF]/40"
+            >
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#0D9488] dark:text-[#2DD4BF]" />
+              <div className="flex-1">
+                <p className="font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
+                  {toast.milestone === 100
+                    ? "Đạt 100% mục tiêu!"
+                    : `Chạm mốc ${toast.milestone}% mục tiêu!`}
+                </p>
+                <p className="mt-0.5 text-[var(--text-secondary)]">
+                  Mục tiêu <strong className="text-[var(--text-primary)]">{toast.name}</strong>{" "}
+                  {toast.milestone === 100
+                    ? "đã đủ số dư để thực hiện."
+                    : `đã hoàn thành ${toast.milestone}% tiến độ.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() =>
+                  setDismissedMilestones((prev) => [...prev, toast.key])
+                }
+                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

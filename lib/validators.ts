@@ -37,3 +37,19 @@ export const transactionInputSchema = z.object({
 });
 
 export type TransactionInput = z.infer<typeof transactionInputSchema>;
+export const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
+
+export const wishlistInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Tên mục tiêu không được để trống.")
+    .max(100, "Tên mục tiêu tối đa 100 ký tự."),
+  cost: z.coerce
+    .number()
+    .int("Giá mục tiêu phải là số nguyên.")
+    .positive("Giá mục tiêu phải lớn hơn 0."),
+  priority: z.enum(PRIORITIES, {
+    message: "Mức độ ưu tiên không hợp lệ.",
+  }),
+});
