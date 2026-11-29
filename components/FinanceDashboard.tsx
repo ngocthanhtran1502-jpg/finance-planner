@@ -494,9 +494,11 @@ export default function FinanceDashboard({
                 <div className="space-y-4">
                   <div className="grid items-center gap-4 sm:grid-cols-12">
                     <div className="flex w-full justify-center sm:col-span-5">
-                      <svg
+                   <svg
                         viewBox="0 0 120 120"
-                        className="h-36 w-36"
+                        width="144"
+                        height="144"
+                        className="h-36 w-36 shrink-0"
                         role="img"
                         aria-label="Biểu đồ tròn tỷ trọng chi tiêu theo danh mục"
                       >
@@ -564,7 +566,7 @@ export default function FinanceDashboard({
                                 {formatVND(item.amount)} ({item.share}%)
                               </span>
                             </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">bg-slate-200 dark:bg-slate-800">
                               <div
                                 className="h-full rounded-full transition-all"
                                 style={{
