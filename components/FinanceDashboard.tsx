@@ -1,5 +1,6 @@
 "use client";
 
+import { authClient } from "@/lib/auth-client";
 import React, { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -50,6 +51,7 @@ export interface SerializedWishlistItem {
 }
 
 interface FinanceDashboardProps {
+  userName: string;
   initialTransactions: SerializedTransaction[];
   initialWishlist: SerializedWishlistItem[];
 }
@@ -112,6 +114,7 @@ function getPriorityBadgeClass(priority: Priority) {
 }
 
 export default function FinanceDashboard({
+  userName,
   initialTransactions,
   initialWishlist,
 }: FinanceDashboardProps) {
@@ -141,6 +144,12 @@ export default function FinanceDashboard({
     const next = !isDark;
     setIsDark(next);
     document.documentElement.classList.toggle("dark", next);
+  }
+
+  async function handleSignOut() {
+    await authClient.signOut();
+    router.push("/login");
+    router.refresh();
   }
 
   function updateUrlFilter(next: { period?: string; type?: string; category?: string }) {
@@ -406,10 +415,16 @@ export default function FinanceDashboard({
 
           <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-300 bg-[var(--bg-page)] dark:border-slate-700">
             <span className="px-3 py-1.5 font-medium text-[var(--text-primary)]">
-              Sinh viên Demo
+              {userName}
             </span>
             <span className="h-4 w-px bg-slate-300 dark:bg-slate-700" />
-            <span className="px-2.5 py-1.5 text-[var(--text-secondary)]">Đăng xuất</span>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="px-2.5 py-1.5 text-[var(--text-secondary)] hover:bg-slate-100 hover:text-[var(--text-primary)] dark:hover:bg-slate-800"
+            >
+              Đăng xuất
+            </button>
           </div>
         </div>
       </header>
@@ -494,7 +509,7 @@ export default function FinanceDashboard({
                 <div className="space-y-4">
                   <div className="grid items-center gap-4 sm:grid-cols-12">
                     <div className="flex w-full justify-center sm:col-span-5">
-                   <svg
+                      <svg
                         viewBox="0 0 120 120"
                         width="144"
                         height="144"

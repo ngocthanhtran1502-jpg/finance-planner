@@ -1,10 +1,10 @@
 "use server";
 
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { transactionInputSchema } from "@/lib/validators";
-
-const DEMO_USER_ID = "demo-user-finance-planner";
 
 export type ActionResult = {
   ok: boolean;
@@ -12,7 +12,19 @@ export type ActionResult = {
   fieldErrors?: Record<string, string[]>;
 };
 
+async function requireUserId(): Promise<string | null> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+  return session?.user?.id ?? null;
+}
+
 export async function createTransactionAction(rawData: unknown): Promise<ActionResult> {
+  const userId = await requireUserId();
+  if (!userId) {
+    return { ok: false, message: "Bạn cần đăng nhập để thực hiện thao tác này." };
+  }
+
   const parsed = transactionInputSchema.safeParse(rawData);
   if (!parsed.success) {
     const flat = parsed.error.flatten();
@@ -25,7 +37,7 @@ export async function createTransactionAction(rawData: unknown): Promise<ActionR
 
   await prisma.transaction.create({
     data: {
-      userId: DEMO_USER_ID,
+      userId,
       amount: parsed.data.amount,
       type: parsed.data.type,
       description: parsed.data.description,
@@ -42,6 +54,11 @@ export async function updateTransactionAction(
   id: string,
   rawData: unknown
 ): Promise<ActionResult> {
+  const userId = await requireUserId();
+  if (!userId) {
+    return { ok: false, message: "Bạn cần đăng nhập để thực hiện thao tác này." };
+  }
+
   if (!id || typeof id !== "string") {
     return { ok: false, message: "Thiếu mã giao dịch cần cập nhật." };
   }
@@ -57,7 +74,7 @@ export async function updateTransactionAction(
   }
 
   const updated = await prisma.transaction.updateMany({
-    where: { id, userId: DEMO_USER_ID },
+    where: { id, userId },
     data: {
       amount: parsed.data.amount,
       type: parsed.data.type,
@@ -76,12 +93,17 @@ export async function updateTransactionAction(
 }
 
 export async function deleteTransactionAction(id: string): Promise<ActionResult> {
+  const userId = await requireUserId();
+  if (!userId) {
+    return { ok: false, message: "Bạn cần đăng nhập để thực hiện thao tác này." };
+  }
+
   if (!id || typeof id !== "string") {
     return { ok: false, message: "Thiếu mã giao dịch cần xoá." };
   }
 
   const deleted = await prisma.transaction.deleteMany({
-    where: { id, userId: DEMO_USER_ID },
+    where: { id, userId },
   });
 
   if (deleted.count === 0) {
