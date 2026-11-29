@@ -162,32 +162,19 @@ export default function FinanceDashboard({
     router.push(qs ? `/?${qs}` : "/");
   }
 
-  const allTimeSummary = useMemo(
-    () => calculateSummary(initialTransactions),
-    [initialTransactions]
-  );
+  const allTimeSummary = calculateSummary(initialTransactions);
 
-  const filteredTransactions = useMemo(
-    () =>
-      filterTransactions(initialTransactions, {
-        period: periodParam,
-        type: typeParam,
-        category: categoryParam,
-      }),
-    [initialTransactions, periodParam, typeParam, categoryParam]
-  );
+  const filteredTransactions = filterTransactions(initialTransactions, {
+    period: periodParam,
+    type: typeParam,
+    category: categoryParam,
+  });
 
-  const filteredSummary = useMemo(
-    () => calculateSummary(filteredTransactions),
-    [filteredTransactions]
-  );
+  const filteredSummary = calculateSummary(filteredTransactions);
 
-  const monthlyComparison = useMemo(
-    () => groupTransactionsByMonth(initialTransactions),
-    [initialTransactions]
-  );
+  const monthlyComparison = groupTransactionsByMonth(initialTransactions);
 
-  const expenseByCategory = useMemo(() => {
+  const expenseSlices = useMemo(() => {
     const expenseItems = filteredTransactions.filter((tx) => tx.type === "EXPENSE");
     const totalExpense = expenseItems.reduce((sum, tx) => sum + tx.amount, 0);
     const map = new Map<Category, number>();
@@ -196,7 +183,7 @@ export default function FinanceDashboard({
       map.set(tx.category, (map.get(tx.category) ?? 0) + tx.amount);
     }
 
-    return Array.from(map.entries())
+    const sorted = Array.from(map.entries())
       .map(([cat, val], idx) => ({
         category: cat,
         label: CATEGORY_LABELS[cat],
@@ -205,16 +192,25 @@ export default function FinanceDashboard({
         color: PIE_COLORS[idx % PIE_COLORS.length],
       }))
       .sort((a, b) => b.amount - a.amount);
+
+    let cursorAngle = 0;
+    return sorted.map((item) => {
+      const angle = totalExpense > 0 ? (item.amount / totalExpense) * 360 : 0;
+      const startAngle = cursorAngle;
+      const endAngle = cursorAngle + angle;
+      cursorAngle = endAngle;
+      return {
+        ...item,
+        angle,
+        startAngle,
+        endAngle,
+      };
+    });
   }, [filteredTransactions]);
 
-  const totalExpenseForPie = useMemo(
-    () => expenseByCategory.reduce((acc, item) => acc + item.amount, 0),
-    [expenseByCategory]
-  );
-
-  const maxCategoryAmount = useMemo(
-    () => expenseByCategory.reduce((max, item) => Math.max(max, item.amount), 0),
-    [expenseByCategory]
+  const maxCategoryAmount = expenseSlices.reduce(
+    (max, item) => Math.max(max, item.amount),
+    0
   );
 
   const expenseRatio =
@@ -390,8 +386,6 @@ export default function FinanceDashboard({
       ? "Tháng trước"
       : "Tất cả";
 
-  let cumulativeAngle = 0;
-
   return (
     <div className="min-h-screen bg-[var(--bg-page)] pb-14 text-[var(--text-primary)]">
       <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 sm:px-6">
@@ -497,43 +491,35 @@ export default function FinanceDashboard({
                 <span className="text-[11px] text-[var(--text-secondary)]">{periodLabel}</span>
               </div>
 
-              {expenseByCategory.length === 0 ? (
+              {expenseSlices.length === 0 ? (
                 <p className="py-4 text-center text-xs text-[var(--text-secondary)]">
                   Chưa có dữ liệu chi tiêu để vẽ biểu đồ trong bộ lọc này.
                 </p>
               ) : (
                 <div className="space-y-4">
                   <div className="grid items-center gap-4 sm:grid-cols-12">
-                    <div className="flex justify-center sm:col-span-5">
+                    <div className="flex w-full justify-center sm:col-span-5">
                       <svg
                         viewBox="0 0 120 120"
-                        className="h-32 w-32"
+                        className="h-36 w-36"
                         role="img"
                         aria-label="Biểu đồ tròn tỷ trọng chi tiêu theo danh mục"
                       >
-                        {expenseByCategory.map((slice) => {
-                          const angle =
-                            totalExpenseForPie > 0
-                              ? (slice.amount / totalExpenseForPie) * 360
-                              : 0;
-                          const startAngle = cumulativeAngle;
-                          const endAngle = cumulativeAngle + angle;
-                          cumulativeAngle = endAngle;
-
+                        {expenseSlices.map((slice) => {
                           const r = 46;
                           const cx = 60;
                           const cy = 60;
-                          const startRad = ((startAngle - 90) * Math.PI) / 180;
-                          const endRad = ((endAngle - 90) * Math.PI) / 180;
+                          const startRad = ((slice.startAngle - 90) * Math.PI) / 180;
+                          const endRad = ((slice.endAngle - 90) * Math.PI) / 180;
 
                           const x1 = cx + r * Math.cos(startRad);
                           const y1 = cy + r * Math.sin(startRad);
                           const x2 = cx + r * Math.cos(endRad);
                           const y2 = cy + r * Math.sin(endRad);
-                          const largeArc = angle > 180 ? 1 : 0;
+                          const largeArc = slice.angle > 180 ? 1 : 0;
 
                           const pathData =
-                            angle >= 359.9
+                            slice.angle >= 359.9
                               ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.01} ${cy - r} Z`
                               : `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 
@@ -554,7 +540,7 @@ export default function FinanceDashboard({
                           textAnchor="middle"
                           className="fill-[var(--text-primary)] text-[10px] font-semibold"
                         >
-                          {expenseByCategory.length} mục
+                          {expenseSlices.length} mục
                         </text>
                       </svg>
                     </div>
@@ -564,7 +550,7 @@ export default function FinanceDashboard({
                         <BarChart3 className="h-3.5 w-3.5" />
                         <span>So sánh mức chi (Bar)</span>
                       </div>
-                      {expenseByCategory.map((item) => {
+                      {expenseSlices.map((item) => {
                         const barPct =
                           maxCategoryAmount > 0
                             ? Math.max(8, Math.round((item.amount / maxCategoryAmount) * 100))
@@ -610,7 +596,7 @@ export default function FinanceDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
-                      {expenseByCategory.map((item) => (
+                      {expenseSlices.map((item) => (
                         <tr key={item.category}>
                           <td className="py-1 font-medium">{item.label}</td>
                           <td className="num-tabular py-1 text-right text-[#E11D48] dark:text-[#FB7185]">
